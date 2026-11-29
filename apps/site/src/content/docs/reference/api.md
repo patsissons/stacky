@@ -69,7 +69,7 @@ A failed operation includes an `error` with a `code`, a `message` and usually a 
 | Wait for an operation                   | `GET /api/operations/{id}?wait=60`                                                    |
 | Cancel an operation                     | `POST /api/operations/{id}/cancel`                                                    |
 | All containers                          | `GET /api/containers`                                                                 |
-| Image updates                           | `GET /api/updates`, `POST /api/updates/check`                                         |
+| Image and app updates                   | `GET /api/updates` (`apps` lists external platform apps), `POST /api/updates/check`   |
 | Apply all image updates of a stack      | `POST /api/stacks/{name}/actions/deploy-updates`                                      |
 
 Stack actions are `deploy`, `start`, `stop`, `restart`, `down`, `pull`, `update`, `delete`, `pull-updates` and `deploy-updates`. Service actions are `start`, `stop`, `restart`, `recreate`, `pull` and `update`. Stack actions accept options such as `{ "options": { "pull": "always", "forceRecreate": true } }`; the OpenAPI document lists them all.

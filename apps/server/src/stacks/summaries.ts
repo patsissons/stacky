@@ -1,7 +1,14 @@
 import path from 'node:path'
-import { serviceState, stackStatus, type ServiceSummary, type StackSummary } from '@stacky/shared'
+import {
+  serviceState,
+  stackStatus,
+  type ServiceSummary,
+  type StackApp,
+  type StackSummary,
+} from '@stacky/shared'
 import type { ComposeContainer } from '../docker/containers'
 import { iconLabel, STACKY_ICON } from '../icons/icons'
+import type { ExternalProject } from '../platforms/types'
 import type { ParsedCompose } from './compose-file'
 
 export interface ManagedStack {
@@ -14,6 +21,8 @@ export interface ManagedStack {
 export interface SummaryOptions {
   selfContainerId?: string
   activeOperations?: ReadonlyMap<string, string>
+  /** Recognises external projects installed by another platform (see `platforms/`). */
+  detectApp?: (project: ExternalProject) => StackApp | undefined
 }
 
 /**
@@ -27,7 +36,7 @@ export interface SummaryOptions {
 export function buildStackSummaries(
   managed: ManagedStack[],
   engineContainers: ComposeContainer[],
-  { selfContainerId, activeOperations }: SummaryOptions = {},
+  { selfContainerId, activeOperations, detectApp }: SummaryOptions = {},
 ): StackSummary[] {
   const isSelfContainer = (c: ComposeContainer) =>
     !!selfContainerId && c.id.startsWith(selfContainerId)
@@ -73,14 +82,22 @@ export function buildStackSummaries(
 
   for (const [project, list] of external) {
     const services = mergeServices([], list, new Map())
+    const first = list.find((c) => c.workingDir) ?? list[0]!
+    const app = detectApp?.({
+      name: project,
+      workingDir: first.workingDir,
+      configFiles: first.configFiles,
+      labels: first.labels,
+    })
     summaries.push({
       name: project,
       managed: false,
       status: stackStatus(services.map((x) => x.state)),
-      path: list.find((c) => c.workingDir)?.workingDir,
+      path: first.workingDir,
       services,
       isSelf: isSelf(list),
       urls: [],
+      ...(app ? { app } : {}),
     })
   }
 

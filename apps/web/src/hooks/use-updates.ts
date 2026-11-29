@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo } from 'react'
-import type { ImageUpdate, UpdatesSummary } from '@stacky/shared'
+import type { AppUpdate, ImageUpdate, UpdatesSummary } from '@stacky/shared'
 import { selfQuery } from '@/hooks/use-self'
 import { api } from '@/lib/api'
 import { liveSocket } from '@/lib/ws'
@@ -31,7 +31,12 @@ export function useUpdates() {
     () => new Map((query.data?.updates ?? []).map((u) => [u.ref, u])),
     [query.data],
   )
-  return { ...query, byRef }
+  /** App versions of external stacks, by stack name. */
+  const byStack = useMemo(
+    () => new Map<string, AppUpdate>((query.data?.apps ?? []).map((a) => [a.stack, a])),
+    [query.data],
+  )
+  return { ...query, byRef, byStack }
 }
 
 /** An update that should be shown (available and not ignored). */

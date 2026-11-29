@@ -1,10 +1,17 @@
 import { EventEmitter } from 'node:events'
 import type Docker from 'dockerode'
-import { releaseLinks, type ImageUpdate, type UpdatesSummary } from '@stacky/shared'
+import {
+  releaseLinks,
+  type AppUpdate,
+  type ImageUpdate,
+  type StackSummary,
+  type UpdatesSummary,
+} from '@stacky/shared'
 import type { Db } from '../db'
 import { imageUpdates } from '../db/schema'
 import type { SettingsStore } from '../db/settings'
 import type { Logger } from '../lib/logger'
+import type { AppPlatform } from '../platforms/types'
 import { compareVersions } from '../self/image-ref'
 import type { StackState } from '../stacks/state'
 import { parseImageRef, RegistryError, type RegistryClient } from './registry'
@@ -16,7 +23,7 @@ import {
   ScheduleError,
   type Schedule,
 } from './schedule'
-import { isVersionTag, newestTag, type TagFilter } from './tags'
+import { isVersionTag, newestTag, updateKind, type TagFilter } from './tags'
 import { WudClient, type WudSettings } from './wud'
 
 const IGNORED_KEY = 'updates.ignored'
@@ -51,6 +58,12 @@ interface ResolvedFilter {
   exclude?: string
   filter: TagFilter
   error?: string
+}
+
+/** A digest-pinned ref with a version tag: compared by tag only (see `check`). */
+function isPinnedVersion(ref: string): boolean {
+  const parsed = parseImageRef(ref)
+  return !!parsed.digest && isVersionTag(parsed.tag)
 }
 
 /** The one label value containers sharing an image agree on, or why there isn't one. */
@@ -89,6 +102,10 @@ export class UpdateChecker extends EventEmitter<CheckerEvents> {
   selfRelease: (() => string | undefined) | undefined
   /** Called with each new result for stacky's own image, so the release check can follow it. */
   onSelfChecked: ((result: ImageUpdate) => void) | undefined
+  /** Platforms that report versions of external apps they installed (see `platforms/`). */
+  platforms: readonly AppPlatform[] = []
+  /** The app results last sent out, so a platform refresh only emits when they change. */
+  private lastApps = '[]'
 
   constructor(
     private readonly state: StackState,
@@ -142,7 +159,7 @@ export class UpdateChecker extends EventEmitter<CheckerEvents> {
       parseSchedule(text)
       this.settings.set(SCHEDULE_KEY, text.trim())
     }
-    this.emit('change', this.summary())
+    this.emitChange()
   }
 
   private parse(text: string): Schedule | ScheduleError {
@@ -184,7 +201,9 @@ export class UpdateChecker extends EventEmitter<CheckerEvents> {
         last &&
         last.checkedAt >= target.createdAt &&
         last.data.tagInclude === filter.include &&
-        last.data.tagExclude === filter.exclude
+        last.data.tagExclude === filter.exclude &&
+        // results from before pinned refs were compared by tag said "skipped"
+        (last.data.pinned ?? false) === isPinnedVersion(target.ref)
           ? last.checkedAt
           : undefined
       let best: Due | undefined
@@ -227,6 +246,8 @@ export class UpdateChecker extends EventEmitter<CheckerEvents> {
 
   /** Checks the images whose schedule says they're due. */
   async checkDue() {
+    await this.refreshApps(false)
+    if (this.stopped) return
     const now = this.now()
     const due = [...this.dueTimes(this.inUse())]
       .filter(([, d]) => d.at !== undefined && d.at <= now)
@@ -336,6 +357,75 @@ export class UpdateChecker extends EventEmitter<CheckerEvents> {
     return [...(this.inUse().get(ref)?.stacks ?? [])]
   }
 
+  /** Sends out the current summary, remembering the app results it carried. */
+  private emitChange() {
+    const summary = this.summary()
+    this.lastApps = JSON.stringify(summary.apps ?? [])
+    this.emit('change', summary)
+  }
+
+  /** Lets each platform with a detected app refresh its data; emits when app results change. */
+  async refreshApps(force: boolean) {
+    if (this.stopped) return
+    const used = new Set(this.state.list().flatMap((s) => (s.app ? [s.app.platform] : [])))
+    const due = this.platforms.filter((p) => p.refresh && used.has(p.id))
+    await Promise.all(
+      due.map(async (p) => {
+        try {
+          await p.refresh!(force)
+        } catch (err) {
+          this.logger.warn('app platform refresh failed', { platform: p.id, err: String(err) })
+        }
+      }),
+    )
+    if (!this.stopped && JSON.stringify(this.apps()) !== this.lastApps) this.emitChange()
+  }
+
+  /** Version results for external stacks a platform recognised. */
+  apps(stacks: StackSummary[] = this.state.list()): AppUpdate[] {
+    const result: AppUpdate[] = []
+    for (const stack of stacks) {
+      const app = stack.app
+      const platform = app && this.platforms.find((p) => p.id === app.platform)
+      if (!app || !platform) continue
+      const base = {
+        stack: stack.name,
+        platform: app.platform,
+        platformLabel: app.platformLabel,
+        name: app.name,
+        version: app.version,
+      }
+      let latest
+      try {
+        latest = platform.latest({ name: app.name, version: app.version })
+      } catch (err) {
+        latest = { status: 'error' as const, message: String(err), checkedAt: undefined }
+      }
+      if (latest.status !== 'found') {
+        result.push({
+          ...base,
+          status: latest.status,
+          message: latest.message,
+          checkedAt: latest.checkedAt,
+        })
+        continue
+      }
+      const newer = compareVersions(latest.version, app.version) > 0
+      result.push({
+        ...base,
+        status: newer ? 'update_available' : 'up_to_date',
+        ...(newer ? { kind: updateKind(app.version, latest.version) } : {}),
+        latestVersion: latest.version,
+        latestAppVersion: latest.appVersion,
+        channel: latest.channel,
+        link: latest.link,
+        hint: latest.hint,
+        checkedAt: latest.checkedAt,
+      })
+    }
+    return result
+  }
+
   summary(): UpdatesSummary {
     const ignored = this.settings.get<Record<string, string>>(IGNORED_KEY) ?? {}
     const inUse = this.inUse()
@@ -361,8 +451,10 @@ export class UpdateChecker extends EventEmitter<CheckerEvents> {
       .map((d) => d.at)
       .filter((at) => at !== undefined)
       .sort((a, b) => a - b)[0]
+    const apps = this.apps()
     return {
       updates,
+      ...(apps.length > 0 ? { apps } : {}),
       checking: this.checking,
       lastCheckAt: this.lastCheckAt,
       // a never-checked image is due "now"; the next tick picks it up
@@ -375,15 +467,17 @@ export class UpdateChecker extends EventEmitter<CheckerEvents> {
     if (value) ignored[ref] = value
     else delete ignored[ref]
     this.settings.set(IGNORED_KEY, ignored)
-    this.emit('change', this.summary())
+    this.emitChange()
   }
 
   /** Checks every image in use (or just `only`). Returns immediately if a check is running. */
   async checkAll(only?: string[]): Promise<void> {
     if (this.checking || this.stopped) return
     this.checking = true
-    this.emit('change', this.summary())
+    this.emitChange()
     try {
+      await this.refreshApps(only === undefined)
+      if (this.stopped) return
       const targets = [...this.inUse().values()].filter((t) => !only || only.includes(t.ref))
       const wud = await this.wudResults()
       const queue = [...targets]
@@ -392,7 +486,7 @@ export class UpdateChecker extends EventEmitter<CheckerEvents> {
           const result = this.mergeWud(await this.check(t), t, wud)
           if (this.stopped) return
           this.save(result)
-          this.emit('change', this.summary())
+          this.emitChange()
           if (t.self) this.onSelfChecked?.(result)
         }
       })
@@ -400,7 +494,7 @@ export class UpdateChecker extends EventEmitter<CheckerEvents> {
       this.lastCheckAt = this.now()
     } finally {
       this.checking = false
-      if (!this.stopped) this.emit('change', this.summary())
+      if (!this.stopped) this.emitChange()
     }
   }
 
@@ -428,7 +522,24 @@ export class UpdateChecker extends EventEmitter<CheckerEvents> {
       ...(filter.include ? { tagInclude: filter.include } : {}),
       ...(filter.exclude ? { tagExclude: filter.exclude } : {}),
     }
-    if (parsed.digest) return { ...base, status: 'skipped', message: 'pinned to a digest' }
+    if (parsed.digest) {
+      if (!isVersionTag(parsed.tag))
+        return { ...base, status: 'skipped', message: 'pinned to a digest' }
+      // the digest never moves, so only a newer version tag counts (for information: the pin
+      // is the user's to change)
+      const pinned = { ...base, pinned: true }
+      try {
+        const newer = newestTag(parsed.tag, await this.registry.listTags(parsed, 10), filter.filter)
+        return {
+          ...pinned,
+          status: newer ? 'update_available' : 'up_to_date',
+          newerTag: newer?.tag,
+          kind: newer?.kind,
+        }
+      } catch (err) {
+        return { ...pinned, status: 'error', message: this.failure(target, err) }
+      }
+    }
 
     const local = new Set<string>()
     for (const id of target.imageIds) {
@@ -461,15 +572,19 @@ export class UpdateChecker extends EventEmitter<CheckerEvents> {
         remoteDigest: remote,
       }
     } catch (err) {
-      const message =
-        err instanceof RegistryError && err.status === 429
-          ? 'registry rate limit reached; will retry on the next check'
-          : err instanceof Error
-            ? err.message
-            : String(err)
-      this.logger.debug('update check failed', { ref: target.ref, message })
-      return { ...base, status: 'error', message }
+      return { ...base, status: 'error', message: this.failure(target, err) }
     }
+  }
+
+  private failure(target: InUse, err: unknown): string {
+    const message =
+      err instanceof RegistryError && err.status === 429
+        ? 'registry rate limit reached; will retry on the next check'
+        : err instanceof Error
+          ? err.message
+          : String(err)
+    this.logger.debug('update check failed', { ref: target.ref, message })
+    return message
   }
 
   private async wudResults() {

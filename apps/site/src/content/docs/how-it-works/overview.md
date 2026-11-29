@@ -26,6 +26,8 @@ Stacky reads container state directly from the Docker engine and listens to its 
 
 A one-shot init container that finished successfully does **not** make its stack look broken.
 
+Compose projects that aren't in the stacks directory show up as read-only **external** stacks. App platforms (such as TrueNAS) are modules under `apps/server/src/platforms/`. Each one recognises its own apps among the external stacks and reports their newest version through a small interface (`detect`, `refresh`, `latest`), so stacky's core code knows nothing about any particular platform. To add one, add a folder and register it in `platforms/index.ts`. See [App platforms](/guides/image-updates/#app-platforms).
+
 ## Operations
 
 Deploy, update, stop, restart and the other actions run the real `docker compose` CLI, one operation per stack at a time. Output streams live to the browser, and every operation is recorded in a history. If an operation fails, stacky classifies the error (port already in use, image not found, invalid variable, and so on) and tells you how to fix it.

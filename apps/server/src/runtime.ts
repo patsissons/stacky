@@ -26,6 +26,7 @@ import { resolveHostName } from './notify/host-name'
 import { Notifier } from './notify/notifier'
 import { NotifyPolicy } from './notify/policy'
 import { GitSync } from './git/sync'
+import { createPlatforms, detectApp } from './platforms'
 import { UpdateChecker } from './updates/checker'
 import { loadDockerCredentials, loadEnvCredentials, RegistryClient } from './updates/registry'
 import { VERSION } from './version'
@@ -76,6 +77,9 @@ export async function createRuntime(
     logger,
     config.updateSchedule,
   )
+  const platforms = createPlatforms({ settings, logger, env: process.env })
+  state.detectApp = (project) => detectApp(platforms, project)
+  updates.platforms = platforms
   stacks.updates = updates
   stacks.revisions = new RevisionStore(db)
   const gitSync = new GitSync(repo, settings, logger, (stack) =>

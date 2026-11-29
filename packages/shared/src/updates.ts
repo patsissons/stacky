@@ -43,6 +43,44 @@ export interface ImageUpdate {
   currentLink?: string
   /** Release link for `newerTag`, from the link template. */
   newerLink?: string
+  /**
+   * The containers run a digest-pinned reference (`repo:tag@sha256:…`): `newerTag` is for
+   * information only, stacky does not bump it.
+   */
+  pinned?: boolean
+}
+
+/**
+ * Version of an app installed by another platform (e.g. a NAS app catalog) that runs as an
+ * external compose project. Stacky can't update these; it reports what the platform offers.
+ */
+export interface AppUpdate {
+  /** Name of the external stack (compose project) the app runs as. */
+  stack: string
+  /** Id of the platform that recognised the app. */
+  platform: string
+  /** Display name of the platform. */
+  platformLabel: string
+  /** The app's name in the platform's catalog. */
+  name: string
+  /** Catalog section the app was found in (a train, channel…), if the platform has them. */
+  channel?: string
+  /** Installed app version. */
+  version: string
+  /** Newest app version the platform offers. */
+  latestVersion?: string
+  /** Version of the upstream software in `latestVersion`, when the platform reports it. */
+  latestAppVersion?: string
+  status: UpdateStatus
+  kind?: UpdateKind
+  /** When the platform's data was last refreshed. */
+  checkedAt?: number
+  /** Why the lookup failed or was skipped. */
+  message?: string
+  /** Page about the app on the platform. */
+  link?: string
+  /** How to update the app on its platform. */
+  hint?: string
 }
 
 /** The global image update check schedule, as `GET /api/settings/updates` returns it. */
@@ -57,6 +95,8 @@ export interface UpdateScheduleSettings {
 
 export interface UpdatesSummary {
   updates: ImageUpdate[]
+  /** Versions of external stacks installed by another platform. */
+  apps?: AppUpdate[]
   checking: boolean
   lastCheckAt?: number
   nextCheckAt?: number

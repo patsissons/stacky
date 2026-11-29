@@ -1,4 +1,5 @@
 import type {
+  AppUpdate,
   ContainerState,
   ContainerSummary,
   ImageUpdate,
@@ -92,8 +93,13 @@ export function stackImageRefs(stack: StackSummary): string[] {
   return [...new Set(buildRows([stack]).map((r) => r.image))]
 }
 
-/** Whether any of a stack's containers has an update worth showing. */
-export function stackHasUpdate(stack: StackSummary, byRef: Map<string, ImageUpdate>): boolean {
+/** Whether any of a stack's containers, or the app it was installed as, has an update worth showing. */
+export function stackHasUpdate(
+  stack: StackSummary,
+  byRef: Map<string, ImageUpdate>,
+  byStack?: Map<string, AppUpdate>,
+): boolean {
+  if (!stack.managed && byStack?.get(stack.name)?.status === 'update_available') return true
   return stackImageRefs(stack).some((ref) => isActionable(byRef.get(ref)))
 }
 
@@ -131,6 +137,7 @@ export function planUpdates(rows: ContainerRow[], byRef: Map<string, ImageUpdate
     const at = { stack: row.stack, service: row.service }
     if (!row.managed) plan.skipped.push({ ...at, reason: 'outside the stacks directory' })
     else if (row.isSelf) plan.skipped.push({ ...at, reason: 'stacky updates itself separately' })
+    else if (update.pinned) plan.skipped.push({ ...at, reason: 'pinned to a digest' })
     else if (update.newerTag)
       plan.steps.push({ ...at, kind: 'bump', tag: update.tag, newerTag: update.newerTag })
     else if (update.digestChanged) plan.steps.push({ ...at, kind: 'pull', tag: update.tag })

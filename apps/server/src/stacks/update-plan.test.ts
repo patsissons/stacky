@@ -87,6 +87,15 @@ describe('planStackUpdates', () => {
     expect(planServices(plan)).toEqual([])
   })
 
+  it('skips digest-pinned refs: their newer tags are information only', () => {
+    const pinned = stack(service('web', 'nginx:1.27.3@sha256:abc'))
+    const plan = planStackUpdates(pinned, [
+      update('nginx:1.27.3@sha256:abc', { newerTag: '1.28.0', pinned: true }),
+    ])
+    expect(planServices(plan)).toEqual([])
+    expect(plan.skipped).toEqual([{ service: 'web', reason: 'pinned to a digest' }])
+  })
+
   it('skips services without containers and honours the services filter', () => {
     const plan = planStackUpdates(
       stack(service('web', 'nginx:1.27.3', { containers: 0 }), service('db', 'postgres:16')),

@@ -158,8 +158,8 @@ function StackLink({
   onClick?: () => void
 }) {
   const meta = stackStatusMeta(stack.status)
-  const { byRef } = useUpdates()
-  const hasUpdate = stackHasUpdate(stack, byRef)
+  const { byRef, byStack } = useUpdates()
+  const hasUpdate = stackHasUpdate(stack, byRef, byStack)
   const active = pathname === `/stacks/${stack.name}`
   const running = stack.services.filter((s) =>
     ['running', 'healthy', 'completed'].includes(s.state),

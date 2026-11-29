@@ -32,6 +32,27 @@ Click a badge to see the details:
 
 Use **Updates available** in the status filter, or the **N updates** button, to list everything with an update.
 
+## Digest-pinned images
+
+An image pinned to a digest, such as `ghcr.io/analogj/scrutiny:v0.9.5-omnibus@sha256:…`, always runs exactly that image, so a rebuilt tag doesn't matter. When the pinned reference also has a version tag, stacky still compares that tag with newer tags of the same shape, and the badge shows, for example, `v0.10.0-omnibus`. These updates are for information only. The update dialog offers no **Update to** button, and **Update all** and stack-wide updates skip them, because rewriting the tag would silently drop your pin. Change the pin in the compose file (or let a tool such as Renovate do it) to update. Like other image updates, they can trigger [notifications](/guides/notifications/). A pinned reference without a version tag (`image:latest@sha256:…`) is skipped.
+
+## App platforms
+
+Some systems install apps as compose projects of their own, outside the stacks directory, and version them separately from their images. Stacky shows these as external stacks. When it recognises the platform that installed one, the stack's overview and the service sheet show the app's installed version. Next to it is the newest version the platform offers, as a badge that links to the app's page there. The sidebar and the Containers page mark the stack as having an update. Stacky can't update these apps; use the platform's own UI.
+
+App versions are refreshed with the image checks: at most hourly on the schedule, and every time you choose **Check now** for everything. Set `STACKY_APP_PLATFORMS` to a comma-separated list of platform ids to limit which platforms stacky looks for, or to `none` to turn this off (see [Configuration](/reference/configuration/)).
+
+### TrueNAS
+
+TrueNAS SCALE (24.10 and later) renders each app's compose file to `/mnt/.ix-apps/app_configs/<app>/versions/<version>/`, and stacky reads the installed app version from that path. For example, `ix-scrutiny` shows **TrueNAS app scrutiny 1.3.17**. The newest version comes from TrueNAS's public app catalog (`catalog.json` in [truenas/apps](https://github.com/truenas/apps) on GitHub), which stacky downloads at most hourly and caches. The badge shows the app version and the upstream version it ships, e.g. `1.3.21 (v0.10.0-omnibus)`.
+
+Nothing needs to be mounted or configured. Two cases get no newest version:
+
+- An app installed under a name other than its catalog name (stacky only sees the instance name), and custom apps. These show **version check unavailable**.
+- An instance that can't reach GitHub. Point `STACKY_TRUENAS_CATALOG_URL` at a mirror of `catalog.json` if needed.
+
+The catalog on GitHub can be slightly ahead of the copy your NAS last synced, so a new version may show up in stacky shortly before TrueNAS offers it.
+
 ## Applying updates to a whole stack
 
 The **Update** button on a stack page uses the results of the check. When the stack has updates, the button shows how many and opens a confirmation that lists each change by service; confirming does, for the services with an update:

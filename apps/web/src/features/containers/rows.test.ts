@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ImageUpdate, StackSummary } from '@stacky/shared'
+import type { AppUpdate, ImageUpdate, StackSummary } from '@stacky/shared'
 import {
   buildRows,
   containerImageRef,
@@ -194,6 +194,15 @@ describe('planUpdates', () => {
     expect(plan.steps).toEqual([])
     expect(plan.skipped.map((s) => s.stack)).toEqual(['ext', 'stacky'])
   })
+
+  it('skips digest-pinned refs', () => {
+    const plan = planUpdates(
+      [row({ image: 'nginx:1.27@sha256:a' })],
+      new Map([update('nginx:1.27@sha256:a', { newerTag: '1.28', pinned: true })]),
+    )
+    expect(plan.steps).toEqual([])
+    expect(plan.skipped).toEqual([{ stack: 'app', service: 'web', reason: 'pinned to a digest' }])
+  })
 })
 
 describe('groupByStack', () => {
@@ -272,6 +281,28 @@ describe('stackHasUpdate', () => {
 
   it('finds the update through the compose image when the engine reports an image id', () => {
     expect(stackHasUpdate(running('sha256:abc', 'nginx:1.27'), byRef({}))).toBe(true)
+  })
+
+  it('counts an available app update of an external stack', () => {
+    const app = (status: AppUpdate['status']) =>
+      new Map<string, AppUpdate>([
+        [
+          'app',
+          {
+            stack: 'app',
+            platform: 'truenas',
+            platformLabel: 'TrueNAS',
+            name: 'scrutiny',
+            version: '1.3.17',
+            status,
+          },
+        ],
+      ])
+    const ext = { ...running('redis:7'), managed: false }
+    expect(stackHasUpdate(ext, byRef({}), app('update_available'))).toBe(true)
+    expect(stackHasUpdate(ext, byRef({}), app('up_to_date'))).toBe(false)
+    // a managed stack of the same name is another stack
+    expect(stackHasUpdate(running('redis:7'), byRef({}), app('update_available'))).toBe(false)
   })
 })
 
