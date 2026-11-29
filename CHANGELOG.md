@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/patsissons/stacky/compare/v0.20.1...v0.21.0) (2026-11-29)
+
+
+### Features
+
+* report versions of external platform apps and newer tags of digest-pinned images ([#63](https://github.com/patsissons/stacky/issues/63)) ([0ad5473](https://github.com/patsissons/stacky/commit/0ad54731ed44c64f1205fb2d28888474c77e6675))
+
 ## [0.20.1](https://github.com/patsissons/stacky/compare/v0.20.0...v0.20.1) (2026-11-16)
 
 
