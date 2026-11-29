@@ -197,6 +197,16 @@ export const REFERENCE: RefSection[] = [
         default: 'true',
       },
       {
+        name: 'STACKY_APP_PLATFORMS',
+        what: 'App platforms whose external apps get version checks: a comma list of ids (truenas), all or none.',
+        default: 'all',
+      },
+      {
+        name: 'STACKY_TRUENAS_CATALOG_URL',
+        what: 'Where the TrueNAS app catalog (catalog.json) is downloaded from, e.g. a mirror.',
+        default: 'https://raw.githubusercontent.com/truenas/apps/master/catalog.json',
+      },
+      {
         name: 'STACKY_ICON_CDN',
         what: 'Where selfh.st icons are fetched from. Empty turns icon sets off (URL icons still work).',
         default: 'https://cdn.jsdelivr.net/gh/selfhst/icons',

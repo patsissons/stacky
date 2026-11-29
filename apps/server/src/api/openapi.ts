@@ -122,8 +122,21 @@ const components: Record<string, Schema> = {
       urls: arrayOf(str),
       parseError: str,
       activeOperationId: str,
+      app: {
+        ...ref('StackApp'),
+        description: 'External stacks only: the app another platform installed it as',
+      },
     },
     ['name', 'managed', 'status', 'services', 'isSelf', 'urls'],
+  ),
+  StackApp: obj(
+    {
+      platform: { ...str, description: 'Platform id, e.g. `truenas`' },
+      platformLabel: str,
+      name: { ...str, description: "The app's name on the platform" },
+      version: { ...str, description: 'Installed app version' },
+    },
+    ['platform', 'platformLabel', 'name', 'version'],
   ),
   StackFiles: obj({ name: str, composeFile: str, compose: str, env: str, hasEnv: bool }, [
     'name',
@@ -224,12 +237,40 @@ const components: Record<string, Schema> = {
       linkTemplateError: { ...str, description: 'Why the link template gave no links' },
       currentLink: { ...str, description: 'Release link for the tag in use' },
       newerLink: { ...str, description: 'Release link for `newerTag`' },
+      pinned: {
+        ...bool,
+        description: 'The ref is pinned to a digest: `newerTag` is information only',
+      },
     },
     ['ref', 'status', 'checkedAt'],
+  ),
+  AppUpdate: obj(
+    {
+      stack: { ...str, description: 'The external stack the app runs as' },
+      platform: { ...str, description: 'Platform id, e.g. `truenas`' },
+      platformLabel: str,
+      name: str,
+      channel: { ...str, description: 'Catalog section the app was found in (e.g. a train)' },
+      version: { ...str, description: 'Installed app version' },
+      latestVersion: { ...str, description: 'Newest app version the platform offers' },
+      latestAppVersion: { ...str, description: 'Upstream software version of `latestVersion`' },
+      status: { type: 'string', enum: ['up_to_date', 'update_available', 'error', 'skipped'] },
+      kind: { type: 'string', enum: ['major', 'minor', 'patch', 'prerelease'] },
+      checkedAt: time,
+      message: str,
+      link: { ...str, description: "The app's page on the platform" },
+      hint: { ...str, description: 'How to update it on the platform' },
+    },
+    ['stack', 'platform', 'platformLabel', 'name', 'version', 'status'],
   ),
   UpdatesSummary: obj(
     {
       updates: arrayOf(ref('ImageUpdate')),
+      apps: {
+        ...arrayOf(ref('AppUpdate')),
+        description:
+          'Versions of external stacks installed by another platform (e.g. TrueNAS apps)',
+      },
       checking: bool,
       lastCheckAt: time,
       nextCheckAt: time,

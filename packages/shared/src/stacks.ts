@@ -103,6 +103,20 @@ export interface StackSummary {
   parseError?: string
   /** Id of the operation currently running on this stack. */
   activeOperationId?: string
+  /** For external stacks: the app another platform installed it as, when one recognises it. */
+  app?: StackApp
+}
+
+/** An external stack recognised as an app installed by another platform. */
+export interface StackApp {
+  /** Id of the platform that recognised it. */
+  platform: string
+  /** Display name of the platform. */
+  platformLabel: string
+  /** The app's name on the platform. */
+  name: string
+  /** Installed app version. */
+  version: string
 }
 
 export interface StackFiles {

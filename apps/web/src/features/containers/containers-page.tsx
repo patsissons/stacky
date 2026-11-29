@@ -376,7 +376,7 @@ export function ContainersPage() {
   )
   // phones always get cards; on wider screens they become a grid
   const cardGrid = view === 'cards' && 'md:grid md:grid-cols-2 md:gap-3 md:space-y-0 xl:grid-cols-3'
-  const { byRef, data: updates } = useUpdates()
+  const { byRef, byStack: appsByStack, data: updates } = useUpdates()
   const [updateTarget, setUpdateTarget] = useState<UpdateTarget>()
   const columns = useMemo(
     () =>
@@ -598,7 +598,7 @@ export function ContainersPage() {
                       stack={stack}
                       name={name}
                       count={list.length}
-                      hasUpdate={!!stack && stackHasUpdate(stack, byRef)}
+                      hasUpdate={!!stack && stackHasUpdate(stack, byRef, appsByStack)}
                     >
                       {table
                         .getRowModel()
@@ -674,7 +674,7 @@ export function ContainersPage() {
                     ) : (
                       <span className="truncate font-semibold">{name}</span>
                     )}
-                    {stack && stackHasUpdate(stack, byRef) && <UpdateAvailableIcon />}
+                    {stack && stackHasUpdate(stack, byRef, appsByStack) && <UpdateAvailableIcon />}
                     {stack && <StackStatusBadge status={stack.status} />}
                     <span className="text-muted-foreground text-xs">
                       {plural(list.length, 'container')}

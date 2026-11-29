@@ -127,11 +127,18 @@ export function UpdateDialog({ target, onClose }: { target?: UpdateTarget; onClo
               ))}
             </div>
           )}
-          {!managed && (
+          {!managed ? (
             <p className="text-muted-foreground">
               This container belongs to a stack outside the stacks directory, so stacky can only
               report the update.
             </p>
+          ) : (
+            update.pinned && (
+              <p className="text-muted-foreground">
+                The image is pinned to a digest, so stacky only reports newer tags. Change the pin
+                in the compose file to update.
+              </p>
+            )
           )}
           {update.scheduleError ? (
             <p className="text-muted-foreground text-xs">
@@ -202,7 +209,7 @@ export function UpdateDialog({ target, onClose }: { target?: UpdateTarget; onClo
               <Telescope />
             </Button>
           </div>
-          {managed && (
+          {managed && !update.pinned && (
             <div className="flex gap-2">
               {update.digestChanged && (
                 <Button

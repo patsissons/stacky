@@ -24,6 +24,7 @@ import type {
   StackSummary,
 } from '@stacky/shared'
 import { checkImageNow } from '@/features/updates/check-image'
+import { AppVersion } from '@/features/updates/app-version'
 import { releaseLink } from '@/features/updates/release-link'
 import { ReleaseNotesLink } from '@/features/updates/tag-chip'
 import { CheckedAt, UpdateBadge } from '@/features/updates/update-badge'
@@ -72,7 +73,7 @@ export function OverviewTab({
   view?: ViewMode
   onViewChange?: (view: ViewMode) => void
 }) {
-  const { byRef } = useUpdates()
+  const { byRef, byStack } = useUpdates()
   const [updateTarget, setUpdateTarget] = useState<UpdateTarget>()
   const [view, setView] = useViewMode('stacky.view.stack', 'cards', urlView, onViewChange)
   const openUpdate = (service: ServiceSummary, update: ImageUpdate) =>
@@ -92,6 +93,7 @@ export function OverviewTab({
       )}
       {(stack.urls.length > 0 || stack.services.length > 0) && (
         <div className="flex flex-wrap items-start gap-2">
+          {stack.app && <AppVersion app={stack.app} update={byStack.get(stack.name)} />}
           {stack.urls.map((u) => (
             <a
               key={u}

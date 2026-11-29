@@ -25,6 +25,7 @@ import { SERVICE_FILE_SUFFIX } from '@/features/editor/schema'
 import { IssueList, ValidationStatus } from '@/features/editor/validation'
 import { runStackAction } from '@/features/operations/actions'
 import { useStacks } from '@/hooks/use-stacks'
+import { AppVersion } from '@/features/updates/app-version'
 import { releaseLink } from '@/features/updates/release-link'
 import { useUpdates } from '@/hooks/use-updates'
 import { api, ApiError } from '@/lib/api'
@@ -60,7 +61,7 @@ function SheetBody({ target }: { target: ServiceSheetTarget }) {
   const service = stack?.services.find((s) => s.name === target.service)
   const container =
     service?.containers.find((c) => c.id === target.containerId) ?? service?.containers[0]
-  const { byRef } = useUpdates()
+  const { byRef, byStack } = useUpdates()
   // the release notes of the version in use, when a `stacky.link.template` label gives them
   const ref = service && containerImageRef(service, container)
   const notes = releaseLink(ref, container?.linkTemplate, ref ? byRef.get(ref) : undefined)
@@ -110,10 +111,13 @@ function SheetBody({ target }: { target: ServiceSheetTarget }) {
       {target.managed ? (
         <ManagedService stack={stack} target={target} />
       ) : (
-        <Note>
-          This compose project was started outside the stacks directory, so its compose file is not
-          available here.
-        </Note>
+        <>
+          {stack?.app && <AppVersion app={stack.app} update={byStack.get(stack.name)} />}
+          <Note>
+            This compose project was started outside the stacks directory, so its compose file is
+            not available here.
+          </Note>
+        </>
       )}
     </>
   )

@@ -119,4 +119,40 @@ describe('buildStackSummaries', () => {
     )
     expect(s!.services[0]!.containers[0]).not.toHaveProperty('labels')
   })
+
+  it('asks detectApp about external stacks only, with their first container', () => {
+    const seen: string[] = []
+    const stacks = buildStackSummaries(
+      [managed('app', ['web'])],
+      [
+        container({ name: 'app-web-1', workingDir: '/opt/stacks/app' }),
+        container({
+          name: 'ix-scrutiny-scrutiny-1',
+          project: 'ix-scrutiny',
+          service: 'scrutiny',
+          workingDir: '/apps/scrutiny/1.3.17',
+          configFiles: '/apps/scrutiny/1.3.17/compose.yaml',
+          labels: { a: 'b' },
+        }),
+        container({ name: 'other-1', project: 'other', workingDir: '/srv/other' }),
+      ],
+      {
+        detectApp: (p) => {
+          seen.push(p.name)
+          return p.workingDir?.startsWith('/apps/') && p.labels.a === 'b'
+            ? { platform: 'fake', platformLabel: 'Fake', name: 'scrutiny', version: '1.3.17' }
+            : undefined
+        },
+      },
+    )
+    expect(seen.sort()).toEqual(['ix-scrutiny', 'other'])
+    expect(stacks.find((s) => s.name === 'ix-scrutiny')!.app).toEqual({
+      platform: 'fake',
+      platformLabel: 'Fake',
+      name: 'scrutiny',
+      version: '1.3.17',
+    })
+    expect(stacks.find((s) => s.name === 'other')).not.toHaveProperty('app')
+    expect(stacks.find((s) => s.name === 'app')).not.toHaveProperty('app')
+  })
 })

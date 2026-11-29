@@ -3,6 +3,8 @@ import type { StackSummary } from '@stacky/shared'
 import { openDatabase } from '../db'
 import { SettingsStore } from '../db/settings'
 import { silentLogger } from '../lib/logger'
+import type { AppPlatform } from '../platforms/types'
+import { imageUpdates } from '../db/schema'
 import { UpdateChecker, WUD_KEY } from './checker'
 import { RegistryError } from './registry'
 
@@ -160,6 +162,57 @@ describe('UpdateChecker', () => {
     })
     expect(byRef['alpine:latest']).toMatchObject({ status: 'error' })
     expect(byRef['alpine:latest']?.message).toMatch(/rate limit/)
+  })
+
+  it('compares digest-pinned refs by tag only, for information', async () => {
+    const manifests: string[] = []
+    const c = checker(
+      [
+        stack([
+          {
+            service: 'scrutiny',
+            image: 'ghcr.io/analogj/scrutiny:v0.9.5-omnibus@sha256:abc',
+            imageId: 'i1',
+          },
+          { service: 'same', image: 'redis:7.4.1@sha256:def', imageId: 'i2' },
+        ]),
+      ],
+      {},
+      {
+        manifestDigest: async (r) => {
+          manifests.push(r.tag)
+          return 'sha256:other'
+        },
+        listTags: async () => ['v0.9.5-omnibus', 'v0.10.0-omnibus', 'v0.10.0', '7.4.1'],
+      },
+    )
+    await c.checkAll()
+    const byRef = Object.fromEntries(c.summary().updates.map((u) => [u.ref, u]))
+    expect(byRef['ghcr.io/analogj/scrutiny:v0.9.5-omnibus@sha256:abc']).toMatchObject({
+      status: 'update_available',
+      newerTag: 'v0.10.0-omnibus',
+      kind: 'minor',
+      pinned: true,
+    })
+    expect(byRef['redis:7.4.1@sha256:def']).toMatchObject({ status: 'up_to_date', pinned: true })
+    // the pinned digest never moves: no manifest lookups, and no local image needed
+    expect(manifests).toEqual([])
+  })
+
+  it('reports registry errors for pinned refs', async () => {
+    const c = checker(
+      [stack([{ service: 'web', image: 'nginx:1.27.3@sha256:abc', imageId: 'i1' }])],
+      {},
+      {
+        manifestDigest: async () => 'sha256:abc',
+        listTags: async () => {
+          throw new RegistryError('registry rate limit reached', 429)
+        },
+      },
+    )
+    await c.checkAll()
+    expect(c.summary().updates[0]).toMatchObject({ status: 'error', pinned: true })
+    expect(c.summary().updates[0]?.message).toMatch(/rate limit/)
   })
 
   it('marks ignored updates', async () => {
@@ -450,6 +503,41 @@ describe('UpdateChecker schedules', () => {
     expect(checked).toHaveLength(2)
   })
 
+  it('checks a pinned ref again when its stored result predates tag comparison', async () => {
+    const ref = 'nginx:1.26.0@sha256:a'
+    const stacks = [stack([{ service: 'web', image: ref, imageId: 'i1' }])]
+    const listed: string[] = []
+    const c = checker(
+      stacks,
+      {},
+      {
+        manifestDigest: async () => 'sha256:a',
+        listTags: async () => {
+          listed.push('x')
+          return []
+        },
+      },
+      undefined,
+      'weekly',
+    )
+    // what an older stacky saved for it
+    const old = {
+      ref,
+      registry: 'docker.io',
+      repository: 'library/nginx',
+      tag: '1.26.0',
+      status: 'skipped' as const,
+      message: 'pinned to a digest',
+      source: 'native' as const,
+      checkedAt: now,
+    }
+    db.insert(imageUpdates).values({ ref, data: old, checkedAt: now }).run()
+    await c.checkDue()
+    expect(listed).toHaveLength(1)
+    await c.checkDue()
+    expect(listed).toHaveLength(1)
+  })
+
   it("re-checks stacky's own image while a newer release isn't reflected yet", async () => {
     let remote = 'sha256:a'
     const registry = {
@@ -624,5 +712,133 @@ describe('UpdateChecker schedules', () => {
     expect(() => c.setSchedule('sometimes')).toThrow(/not a schedule/)
     c.setSchedule(null)
     expect(c.schedule().saved).toBe(false)
+  })
+})
+
+describe('UpdateChecker app platforms', () => {
+  function external(name: string, app?: { name: string; version: string }): StackSummary {
+    return {
+      ...stack([]),
+      name,
+      managed: false,
+      ...(app ? { app: { platform: 'fake', platformLabel: 'Fake', ...app } } : {}),
+    }
+  }
+  const registry = { manifestDigest: async () => 'sha256:a', listTags: async () => [] }
+  function platform(overrides: Partial<AppPlatform> = {}) {
+    const refreshes: boolean[] = []
+    const catalog: Record<string, string> = { scrutiny: '1.3.21', plex: '1.0.0' }
+    const p: AppPlatform = {
+      id: 'fake',
+      label: 'Fake',
+      detect: () => undefined,
+      refresh: async (force) => {
+        refreshes.push(force)
+      },
+      latest: (app) =>
+        catalog[app.name]
+          ? {
+              status: 'found',
+              version: catalog[app.name]!,
+              appVersion: 'v0.10.0',
+              channel: 'community',
+              link: `https://example.test/${app.name}`,
+              hint: 'Update it on Fake',
+              checkedAt: 123,
+            }
+          : { status: 'skipped', message: 'not in the catalog' },
+      ...overrides,
+    }
+    return { p, refreshes, catalog }
+  }
+
+  it('reports app versions of external stacks a platform recognised', () => {
+    const c = checker(
+      [
+        external('ix-scrutiny', { name: 'scrutiny', version: '1.3.17' }),
+        external('ix-plex', { name: 'plex', version: '1.0.0' }),
+        external('ix-mine', { name: 'mine', version: '1.0.0' }),
+        external('other'),
+      ],
+      {},
+      registry,
+    )
+    c.platforms = [platform().p]
+    const apps = Object.fromEntries((c.summary().apps ?? []).map((a) => [a.stack, a]))
+    expect(Object.keys(apps).sort()).toEqual(['ix-mine', 'ix-plex', 'ix-scrutiny'])
+    expect(apps['ix-scrutiny']).toEqual({
+      stack: 'ix-scrutiny',
+      platform: 'fake',
+      platformLabel: 'Fake',
+      name: 'scrutiny',
+      version: '1.3.17',
+      status: 'update_available',
+      kind: 'patch',
+      latestVersion: '1.3.21',
+      latestAppVersion: 'v0.10.0',
+      channel: 'community',
+      link: 'https://example.test/scrutiny',
+      hint: 'Update it on Fake',
+      checkedAt: 123,
+    })
+    expect(apps['ix-plex']).toMatchObject({ status: 'up_to_date', latestVersion: '1.0.0' })
+    expect(apps['ix-plex']?.kind).toBeUndefined()
+    expect(apps['ix-mine']).toMatchObject({ status: 'skipped', message: 'not in the catalog' })
+  })
+
+  it('leaves apps out without a platform that knows them', () => {
+    const c = checker([external('ix-a', { name: 'a', version: '1' })], {}, registry)
+    expect(c.summary().apps).toBeUndefined()
+  })
+
+  it('refreshes platforms in use: forced on a full check, throttled otherwise', async () => {
+    const used = platform()
+    const unused = platform({ id: 'unused' })
+    const c = checker(
+      [external('ix-scrutiny', { name: 'scrutiny', version: '1.3.17' })],
+      {},
+      registry,
+    )
+    c.platforms = [used.p, unused.p]
+    await c.checkAll()
+    await c.checkAll(['nginx:1'])
+    await c.checkDue()
+    expect(used.refreshes).toEqual([true, false, false])
+    expect(unused.refreshes).toEqual([])
+  })
+
+  it('emits a change when a refresh changes app results, and survives failing platforms', async () => {
+    const good = platform()
+    const bad = platform({
+      id: 'bad',
+      refresh: async () => {
+        throw new Error('boom')
+      },
+      latest: () => {
+        throw new Error('broken')
+      },
+    })
+    const stacks = [
+      external('ix-scrutiny', { name: 'scrutiny', version: '1.3.17' }),
+      {
+        ...external('ix-bad'),
+        app: { platform: 'bad', platformLabel: 'Bad', name: 'x', version: '1' },
+      },
+    ]
+    const c = checker(stacks, {}, registry)
+    c.platforms = [good.p, bad.p]
+    const events: unknown[] = []
+    c.on('change', (s) => events.push(s))
+    await c.refreshApps(false)
+    expect(events).toHaveLength(1)
+    await c.refreshApps(false)
+    expect(events).toHaveLength(1)
+    good.catalog.scrutiny = '1.4.0'
+    await c.refreshApps(false)
+    expect(events).toHaveLength(2)
+    const bySt = Object.fromEntries((c.summary().apps ?? []).map((a) => [a.stack, a]))
+    expect(bySt['ix-scrutiny']).toMatchObject({ latestVersion: '1.4.0', kind: 'minor' })
+    expect(bySt['ix-bad']).toMatchObject({ status: 'error' })
+    expect(bySt['ix-bad']?.message).toMatch(/broken/)
   })
 })

@@ -302,7 +302,7 @@ export function registerTools(server: McpServer, env: ToolEnv) {
     {
       title: 'List image updates',
       description:
-        'Returns the latest image update check: which image references have newer tags or digests, with release links when a `stacky.link.template` label sets them.',
+        'Returns the latest image update check: which image references have newer tags or digests, with release links when a `stacky.link.template` label sets them. `apps` lists external stacks installed by another platform (e.g. TrueNAS apps) with their installed and newest app versions; stacky cannot update those. `pinned` updates are digest-pinned refs, reported for information only.',
       annotations: readOnly,
       input: {
         onlyAvailable: z.boolean().default(true).describe('Only images with an update available'),
@@ -315,6 +315,7 @@ export function registerTools(server: McpServer, env: ToolEnv) {
         updates: summary.updates.filter(
           (u) => !onlyAvailable || (u.status === 'update_available' && !u.ignored),
         ),
+        apps: summary.apps?.filter((a) => !onlyAvailable || a.status === 'update_available'),
       })
     },
   )

@@ -52,6 +52,11 @@ export function planStackUpdates(
     const update = ref ? byRef.get(ref) : undefined
     if (!update || update.status !== 'update_available' || update.ignored) continue
     const skip = (reason: string) => plan.skipped.push({ service: service.name, reason })
+    // the pin is the user's: rewriting the tag would silently drop it
+    if (update.pinned) {
+      skip('pinned to a digest')
+      continue
+    }
 
     if (!update.newerTag) {
       if (update.digestChanged) plan.rebuilt.push(service.name)

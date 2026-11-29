@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { expect, test, type Browser, type Page } from '@playwright/test'
 import { ADMIN, IMAGE, compose, setEditorText } from './helpers'
 
@@ -206,8 +210,8 @@ test('switches the containers page between a table and cards, remembering the ch
 })
 
 /** A page on a copy of the signed-in session that sees these update check results. */
-async function withUpdates(browser: Browser, updates: object[]) {
-  const summary = { updates, checking: false }
+async function withUpdates(browser: Browser, updates: object[], apps?: object[]) {
+  const summary = { updates, apps, checking: false }
   // a copy of the signed-in session, so the routes and view choice leave the shared page alone
   const context = await browser.newContext({ storageState: await page.context().storageState() })
   const updatesPage = await context.newPage()
@@ -301,6 +305,81 @@ test('links the version in use to its release notes', async ({ browser }) => {
   )
 
   await context.close()
+})
+
+test('reports pinned updates without offering to apply them', async ({ browser }) => {
+  const { context, updatesPage } = await withUpdates(browser, [
+    {
+      ref: IMAGE,
+      registry: 'docker.io',
+      repository: 'library/alpine',
+      tag: '3',
+      status: 'update_available',
+      kind: 'major',
+      newerTag: '4',
+      pinned: true,
+      checkedAt: Date.now(),
+      source: 'native',
+    },
+  ])
+  await updatesPage.goto('/stacks/e2e-app')
+  await updatesPage.getByRole('radio', { name: 'Card view' }).click()
+  await updatesPage.getByTestId('service-app').getByRole('button', { name: '4' }).click()
+  const dialog = updatesPage.getByRole('dialog')
+  await expect(dialog.getByText(/pinned to a digest/)).toBeVisible()
+  await expect(dialog.getByRole('button', { name: /Update to/ })).toHaveCount(0)
+  await context.close()
+})
+
+test('shows the version of an external app and the newest one its platform offers', async ({
+  browser,
+}) => {
+  // a compose project laid out the way TrueNAS renders its apps, started outside stacky
+  const project = 'ix-e2eapp'
+  const dir = path.join(
+    os.tmpdir(),
+    'stacky-e2e-ix',
+    '.ix-apps/app_configs/e2eapp/versions/1.0.0/templates/rendered',
+  )
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, 'docker-compose.yaml'), compose('ix'))
+  const down = () =>
+    execFileSync('docker', ['compose', '-p', project, 'down', '--timeout', '0'], { cwd: dir })
+  execFileSync('docker', ['compose', '-p', project, 'up', '-d'], { cwd: dir })
+  try {
+    const { context, updatesPage } = await withUpdates(
+      browser,
+      [],
+      [
+        {
+          stack: project,
+          platform: 'truenas',
+          platformLabel: 'TrueNAS',
+          name: 'e2eapp',
+          version: '1.0.0',
+          status: 'update_available',
+          kind: 'minor',
+          latestVersion: '1.1.0',
+          latestAppVersion: 'v2.0',
+          link: 'https://apps.truenas.com/catalog/e2eapp_community/',
+        },
+      ],
+    )
+    await updatesPage.goto(`/stacks/${project}`)
+    const version = updatesPage.getByTestId('app-version')
+    await expect(version).toContainText('TrueNAS app')
+    await expect(version).toContainText('e2eapp')
+    await expect(version).toContainText('1.0.0')
+    await expect(
+      version.getByRole('link', { name: /update available: 1\.1\.0 \(v2\.0\)/ }),
+    ).toHaveAttribute('href', 'https://apps.truenas.com/catalog/e2eapp_community/')
+    // the sidebar marks the stack too
+    const link = updatesPage.getByRole('link', { name: new RegExp(`^${project}`) }).first()
+    await expect(link.getByRole('img', { name: 'Update available' })).toBeVisible()
+    await context.close()
+  } finally {
+    down()
+  }
 })
 
 test('switches the stack overview between cards and a table', async () => {

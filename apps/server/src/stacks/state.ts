@@ -2,9 +2,10 @@ import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
 import type Docker from 'dockerode'
-import type { StackSummary } from '@stacky/shared'
+import type { StackApp, StackSummary } from '@stacky/shared'
 import type { ComposeContainer, ContainerLister } from '../docker/containers'
 import type { Logger } from '../lib/logger'
+import type { ExternalProject } from '../platforms/types'
 import { parseCompose, type ParsedCompose } from './compose-file'
 import type { StackRepository } from './repository'
 import { buildStackSummaries, type ManagedStack } from './summaries'
@@ -36,6 +37,8 @@ export class StackState extends EventEmitter<StackStateEvents> {
   private eventStream: NodeJS.ReadableStream | undefined
   private stopped = false
   selfContainerId: string | undefined
+  /** Recognises external stacks installed by another platform (set from `platforms/`). */
+  detectApp: ((project: ExternalProject) => StackApp | undefined) | undefined
 
   constructor(
     private readonly repo: StackRepository,
@@ -136,6 +139,7 @@ export class StackState extends EventEmitter<StackStateEvents> {
     const snapshot = buildStackSummaries(managed, containers, {
       selfContainerId: this.selfContainerId,
       activeOperations: this.activeOperations,
+      detectApp: this.detectApp,
     })
     this.syncDirWatchers(dirs.map((d) => d.dir))
     const serialized = JSON.stringify(snapshot)
